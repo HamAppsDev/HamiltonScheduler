@@ -133,6 +133,7 @@ export function buildIcs(term: Term, sections: SectionWithCourse[], now: Date = 
         s.course.title,
         m.type && m.type !== 'LEC' ? `Type: ${m.type}` : '',
         s.instructors.length ? `Instructor: ${s.instructors.join(', ')}` : '',
+        location ? `Location: ${location}` : '',
         s.course.catalog_url ?? '',
       ].filter(Boolean).join('\n')
       const suffix = m.type && m.type !== 'LEC' ? ` (${m.type})` : ''

@@ -47,6 +47,7 @@ describe('buildIcs', () => {
     expect(ics).toContain('SUMMARY:CPSCI 101-02 Intro\\, to CS\\; part 1')
     expect(ics).toContain('LOCATION:Taylor Science 2004')
     expect(ics).toContain('Instructor: A. Prof')
+    expect(ics).toContain('Location: Taylor Science 2004')
   })
   it('leaves out TBA and canceled sections', () => {
     const out = buildIcs(term, [section({ id: 8, days: null, start_time: null, end_time: null }), section({ id: 9, status: 'canceled' })])
