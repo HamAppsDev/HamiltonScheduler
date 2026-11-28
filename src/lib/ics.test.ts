@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildIcs, firstMeetingDate } from './ics'
+import { buildIcs, emptyIcs, firstMeetingDate } from './ics'
 import type { Course, SectionWithCourse, Term } from './types'
 
 const term: Term = {
@@ -87,5 +87,27 @@ describe('buildIcs', () => {
   it('folds long lines to 75 octets', () => {
     const long = buildIcs(term, [section({ course: { ...course, title: 'X'.repeat(200) } })])
     for (const line of long.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75)
+  })
+})
+
+describe('calendar feed options', () => {
+  it('uses the given calendar name and asks apps to check back hourly', () => {
+    const ics = unfold(buildIcs(term, [section({})], new Date('2026-11-25T00:00:00Z'), { name: 'Spring 2027 – Plan A', feed: true }))
+    expect(ics).toContain('X-WR-CALNAME:Spring 2027 – Plan A\r\n')
+    expect(ics).toContain('REFRESH-INTERVAL;VALUE=DURATION:PT1H\r\n')
+    expect(ics).toContain('X-PUBLISHED-TTL:PT1H\r\n')
+  })
+
+  it('leaves the refresh hint out of a downloaded file', () => {
+    const ics = buildIcs(term, [section({})])
+    expect(ics).toContain('X-WR-CALNAME:Spring 2027 classes\r\n')
+    expect(ics).not.toContain('REFRESH-INTERVAL')
+  })
+
+  it('makes an empty calendar with no events', () => {
+    const ics = emptyIcs()
+    expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true)
+    expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true)
+    expect(ics).not.toContain('BEGIN:VEVENT')
   })
 })

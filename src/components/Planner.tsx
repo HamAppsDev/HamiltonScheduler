@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../lib/api'
-import { buildIcs, downloadIcs } from '../lib/ics'
+import { buildIcs } from '../lib/ics'
+import { downloadIcs } from '../lib/download'
 import { indexLabs, isLabCourse } from '../lib/labs'
 import { ASK_THE_PROFESSOR, CLASS_YEARS, openToMe, type ClassYear } from '../lib/classYear'
 import { applyMode, applyPaletteUi, initialMode, loadPref, PALETTES, savePref, type Mode } from '../lib/theme'
@@ -9,6 +10,7 @@ import Header from './Header'
 import Sidebar, { type SavedCourse } from './Sidebar'
 import Calendar from './Calendar'
 import DetailsPanel from './DetailsPanel'
+import CalendarDialog from './CalendarDialog'
 import { CalendarIcon, PencilIcon, PlusIcon } from './Icons'
 
 export default function Planner() {
@@ -16,6 +18,7 @@ export default function Planner() {
   const [termId, setTermId] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<Course[]>([])
   const [schedules, setSchedules] = useState<Schedule[]>([])
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [scheduleId, setScheduleId] = useState<number | null>(null)
   const scheduleIdRef = useRef<number | null>(null) // the schedule on screen, for background saves that finish later
   scheduleIdRef.current = scheduleId
@@ -287,6 +290,10 @@ export default function Planner() {
     downloadIcs(`${safe || 'schedule'}.ics`, buildIcs(term, scheduled))
   }
 
+  const saveCalendarToken = useCallback((id: number, token: string) => {
+    setSchedules((list) => list.map((x) => (x.id === id ? { ...x, calendar_token: token } : x)))
+  }, [])
+
   const detail = detailId ? sectionsById.get(detailId) ?? null : null
   const canExport = scheduled.some((s) => s.days && s.start_time)
 
@@ -345,7 +352,8 @@ export default function Planner() {
           onRemove={removeCourse}
           onDetails={setDetailId}
           onPreview={setPreviewCourse}
-          onExport={exportIcs}
+          onExport={() => setCalendarOpen(true)}
+          calendarNote={!!schedule?.calendar_token}
         />
         <Calendar
           sections={[...scheduled, ...pending]}
@@ -391,6 +399,17 @@ export default function Planner() {
             addCourse(detail.course, detail.id)
           }}
           onClose={() => setDetailId(null)}
+        />
+      )}
+      {calendarOpen && term && schedule && (
+        <CalendarDialog
+          key={schedule.id}
+          term={term}
+          schedule={schedule}
+          classCount={saved.length}
+          onClose={() => setCalendarOpen(false)}
+          onToken={(t) => saveCalendarToken(schedule.id, t)}
+          onDownload={exportIcs}
         />
       )}
     </div>

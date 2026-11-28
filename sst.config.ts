@@ -85,6 +85,20 @@ export default $config({
       },
     })
 
+    // Calendar feed for "Add to Google Calendar": SITE_URL/api/cal/<token>.ics (see infra/calendar.ts).
+    // Public key only; the database function returns just that one plan's classes.
+    new sst.aws.Function('Calendar', {
+      handler: 'infra/calendar.handler',
+      runtime: 'nodejs22.x',
+      timeout: '15 seconds',
+      memory: '256 MB',
+      url: { router: { instance: router, path: '/api/cal' } },
+      environment: {
+        SUPABASE_URL: supabaseUrl,
+        SUPABASE_PUBLISHABLE_KEY: publishableKey,
+      },
+    })
+
     // Daily Supabase check + email alert.
     const alerts = new sst.aws.SnsTopic('Alerts')
     new aws.sns.TopicSubscription('AlertsEmail', {

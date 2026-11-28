@@ -1,8 +1,10 @@
 # Hamilton Scheduler
 
 A HamApps project: plan your Hamilton College semester. Search the course catalog,
-build up to three schedules per semester on a weekly calendar, and download a schedule as an
-`.ics` calendar file (class meetings and final exams) for Google Calendar, Apple Calendar or Outlook.
+build up to three schedules per semester on a weekly calendar, and add a schedule to Google Calendar
+in one click (Export). Each plan gets a private calendar link (`/api/cal/<code>.ics`) that Google Calendar,
+Apple Calendar or Outlook subscribe to, so later changes to the plan show up there on their own (Google
+can take a few hours). A one-time `.ics` download is still there too.
 
 - **Front end:** React + Vite (TypeScript)
 - **Database:** Supabase (Postgres, Row Level Security)
@@ -40,6 +42,7 @@ supabase/seed.sql      LOCAL-ONLY semesters and test student
 supabase/seeds/        LOCAL-ONLY course catalogs (copied from the live site) + test schedules
 src/                   the React app
 infra/auth.ts          Google sign-in server (Lambda at /api/auth)
+infra/calendar.ts      calendar feed for "Add to Google Calendar" (Lambda at /api/cal); public key only
 infra/keepalive.ts     daily Supabase check; emails an alert if it's down
 infra/github-deploy-role.yaml   AWS role GitHub Actions uses to deploy (no AWS keys in GitHub)
 .github/workflows/     deploy on push to main

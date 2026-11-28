@@ -28,6 +28,8 @@ interface Props {
   onDetails: (sectionId: number) => void
   onPreview: (course: Course | null) => void
   onExport: () => void
+  /** This plan has been added to a calendar app: remind that changes take a while to show there. */
+  calendarNote: boolean
 }
 
 const MAX_RESULTS = 100
@@ -150,10 +152,13 @@ export default function Sidebar(p: Props) {
 
       <div className="side-head">
         <h3>{p.saved.length} Saved Course{p.saved.length === 1 ? '' : 's'}</h3>
-        <button className="text-btn" onClick={p.onExport} disabled={!p.canExport} title="Export to Google Calendar (.ics)">
+        <button className="text-btn" onClick={p.onExport} disabled={!p.canExport} title="Add this plan to Google Calendar">
           <ShareIcon /> Export
         </button>
       </div>
+      {p.calendarNote && p.canExport && (
+        <p className="side-note">Changes to this plan can take a few hours to show up in Google Calendar.</p>
+      )}
 
       <ul className="cards">
         {p.saved.map(({ course, color, sections }) => {

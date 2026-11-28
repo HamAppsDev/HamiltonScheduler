@@ -1,4 +1,4 @@
-import type { Meeting, Section } from './types'
+import type { Meeting, Section } from './types.ts'
 
 /** Day letters used in the catalog, in calendar order. R = Thursday, S = Saturday, U = Sunday. */
 export const DAY_ORDER = ['M', 'T', 'W', 'R', 'F', 'S', 'U'] as const

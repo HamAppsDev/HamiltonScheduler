@@ -61,6 +61,16 @@ export async function deleteSchedule(id: number): Promise<void> {
   check(await supabase.from('schedules').delete().eq('id', id))
 }
 
+/** The plan's private calendar link code (made the first time it's asked for). */
+export async function calendarLink(scheduleId: number): Promise<string> {
+  return check(await supabase.rpc('calendar_link', { p_schedule_id: scheduleId })) as string
+}
+
+/** A new calendar link code for the plan; the old link stops working. */
+export async function resetCalendarLink(scheduleId: number): Promise<string> {
+  return check(await supabase.rpc('reset_calendar_link', { p_schedule_id: scheduleId })) as string
+}
+
 export async function fetchScheduleSectionIds(scheduleId: number): Promise<number[]> {
   const rows = check(await supabase.from('schedule_sections').select('section_id').eq('schedule_id', scheduleId)) as { section_id: number }[]
   return rows.map((r) => r.section_id)
