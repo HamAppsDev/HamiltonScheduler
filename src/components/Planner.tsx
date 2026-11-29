@@ -252,13 +252,11 @@ export default function Planner() {
     }
     if (pickCourseId === course.id) {
       setPickCourseId(null)
-      if (sectionIds.includes(id)) setDetailId(id) // clicked the current section again
-      else void switchSection(course, id)          // clicked another section: switch to it
+      if (!sectionIds.includes(id)) void switchSection(course, id) // clicked another section: switch to it
       return
     }
     const choices = course.sections.filter((s) => s.status !== 'canceled')
     if (sectionIds.includes(id) && choices.length > 1) setPickCourseId(course.id)
-    else setDetailId(id)
   }
 
   /** Remove a saved course card: the class and its lab. */
@@ -392,7 +390,7 @@ export default function Planner() {
             </div>
           ) : pickCourse && (
             <div className="pick-bar" role="status">
-              Pick a section of <strong>{pickCourse.code}</strong> ({preview.length} other{preview.length === 1 ? '' : 's'}) — click the current one for details, or press Esc.
+              Pick a section of <strong>{pickCourse.code}</strong> ({preview.length} other{preview.length === 1 ? '' : 's'}) — click the current one to keep it, or press Esc.
               <button className="link" onClick={() => setPickCourseId(null)}>Done</button>
               {yearNote(pickCourse)}
             </div>
