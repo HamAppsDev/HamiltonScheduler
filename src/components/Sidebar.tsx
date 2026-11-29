@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { conflictsWithAny } from '../lib/time'
 import { activeCount, lastFirst, matchesCourse, matchesProfessor, matchesTypes, matchesWhen, NO_FILTERS, subjectOf, type SearchFilters } from '../lib/filters'
 import type { LabIndex } from '../lib/labs'
+import { track } from '../lib/analytics'
 import { darken } from '../lib/theme'
 import type { Course, Section, SectionWithCourse } from '../lib/types'
 import { ChevronsDownIcon, MinusIcon, PlusIcon, ShareIcon } from './Icons'
@@ -131,19 +132,40 @@ export default function Sidebar(p: Props) {
   const yearPlural = CLASS_YEARS.find((y) => y.id === p.classYear)?.plural
 
   const firstSectionId = (c: Course) => (available(c)[0] ?? c.sections[0])?.id
+  // Record what students search for once they stop typing (searches with 0 results show what's missing).
+  const searched = query.trim().toLowerCase()
+  const resultCount = results.length
+  useEffect(() => {
+    if (searched.length < 2) return
+    const t = window.setTimeout(() => track('course_searched', { query: searched, results: resultCount }), 1200)
+    return () => window.clearTimeout(t)
+  }, [searched]) // eslint-disable-line react-hooks/exhaustive-deps -- once per settled query
+
+  // Every filter change goes through here (hover previews don't), so each one turned on or off is recorded.
+  const changeFilters = (next: SearchFilters) => {
+    for (const [id, state] of next.types) if (chosen.types.get(id) !== state) track('filter_toggled', { filter: id, state, on: true })
+    for (const id of chosen.types.keys()) if (!next.types.has(id)) track('filter_toggled', { filter: id, state: 'off', on: false })
+    for (const k of ['days', 'startAfter', 'endBy', 'levels', 'noConflicts', 'subjects', 'professors'] as const) {
+      if (next[k] === chosen[k]) continue
+      const v = next[k]
+      const on = v instanceof Set ? v.size > 0 : typeof v === 'boolean' ? v : v !== null
+      track('filter_toggled', { filter: k === 'noConflicts' ? 'no_conflicts' : k, on })
+    }
+    setFilters(next)
+  }
 
   return (
     <aside className="side" aria-label="Courses">
       <div className="seg">
-        <button className={!chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => setFilters({ ...chosen, noConflicts: false })}>Show All</button>
-        <button className={chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => setFilters({ ...chosen, noConflicts: true })}>No Conflicts</button>
+        <button className={!chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => changeFilters({ ...chosen, noConflicts: false })}>Show All</button>
+        <button className={chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => changeFilters({ ...chosen, noConflicts: true })}>No Conflicts</button>
       </div>
 
       <div className="search-row">
         <input type="search" placeholder="Search..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search courses" />
-        <FiltersButton filters={chosen} onChange={setFilters} onHover={setHovered} classYear={p.classYear} onClassYear={p.onClassYear} subjects={browse.subjects} professors={browse.professors} />
+        <FiltersButton filters={chosen} onChange={changeFilters} onHover={setHovered} classYear={p.classYear} onClassYear={p.onClassYear} subjects={browse.subjects} professors={browse.professors} />
       </div>
-      <FilterSummary filters={chosen} onChange={setFilters} subjects={browse.subjects} classYear={p.classYear} onClassYear={p.onClassYear} />
+      <FilterSummary filters={chosen} onChange={changeFilters} subjects={browse.subjects} classYear={p.classYear} onClassYear={p.onClassYear} />
 
       <div className="side-head">
         <h3>0 Custom Events</h3>
