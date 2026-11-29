@@ -1,8 +1,10 @@
 # Hamilton Scheduler
 
 A HamApps project: plan your Hamilton College semester. Search the course catalog,
-build up to three schedules per semester on a weekly calendar, and download a schedule as an
-`.ics` calendar file (class meetings and final exams) for Google Calendar, Apple Calendar or Outlook.
+build up to three schedules per semester on a weekly calendar, and add a schedule to Google Calendar
+in one click (Export). Each plan gets a private calendar link (`/api/cal/<code>.ics`) that Google Calendar,
+Apple Calendar or Outlook subscribe to, so later changes to the plan show up there on their own (Google
+can take a few hours). A one-time `.ics` download is still there too.
 
 - **Front end:** React + Vite (TypeScript)
 - **Database:** Supabase (Postgres, Row Level Security)
@@ -40,6 +42,7 @@ supabase/seed.sql      LOCAL-ONLY semesters and test student
 supabase/seeds/        LOCAL-ONLY course catalogs (copied from the live site) + test schedules
 src/                   the React app
 infra/auth.ts          Google sign-in server (Lambda at /api/auth)
+infra/calendar.ts      calendar feed for "Add to Google Calendar" (Lambda at /api/cal); public key only
 infra/keepalive.ts     daily Supabase check; emails an alert if it's down
 infra/github-deploy-role.yaml   AWS role GitHub Actions uses to deploy (no AWS keys in GitHub)
 .github/workflows/     deploy on push to main
@@ -54,7 +57,9 @@ maintainer's computer; see `scripts/README.md` there.
 No database access needed: the local seed has the full real catalogs, and filters run in the
 browser on the semester's loaded courses.
 
-The chips under the search box (Writing Intensive, Quantitative, First Year, …) come from
+All filters live in the **Filters** panel (the button next to the search box, `src/components/FiltersPanel.tsx`);
+the ones that are on show as a removable line under the search box. The course-type chips (Writing Intensive,
+Quantitative, First Year, Phys Ed, …) come from
 `TYPE_FILTERS` in `src/lib/filters.ts`. **To add a course-type filter, add one line there**; the chip,
 the filtering and the empty-search browsing all follow from it:
 
@@ -83,7 +88,10 @@ Each section has `types`: the course types from Self-Service. Labels are Self-Se
 
 Types are per **section** (e.g. only one MATH 113 section is first-years only), so filters keep the
 sections that match (`src/components/Sidebar.tsx`, the `results` list).
-Other kinds of filter (time of day, credits, …) go in that same list.
+Day/time (`matchesWhen`: only the chosen days, start after, end by; final exams ignored, sections with no set
+time pass) and level (`matchesCourse`) are in the same file; "hide classes that conflict with my schedule" is
+checked in `Sidebar.tsx`, which knows the schedule. A new kind of filter goes in `filters.ts`,
+in `SearchFilters`, and gets a control in the panel and a label in `FilterSummary`.
 
 Keep Self-Service's labels in the database and put friendly names in `label`, so the next catalog
 import keeps matching.
@@ -96,6 +104,18 @@ lab with the class of the same code minus the "L", or with every lettered class 
 they share one (BIO 100L goes with BIO 100B, BIO 100P, …). Search shows the lab inside its class's
 card; adding the class asks for a class time, then a lab time, on the calendar (a step with one choice
 is filled in), and saves nothing until both are picked. Class and lab share one saved card and color.
+
+**Class year** ("My class year" in the Filters panel, remembered on the device) comes from each section's
+note ("Open to Srs., Jrs. & Sophomores", "Open to First Years only"): `src/lib/classYear.ts` reads the common
+phrasings and ignores "Not open to …" and "by permission". Search hides courses with no section open to the
+student's year, section picking leaves those sections out, and each place says so with a tip to email the
+professor. A section whose note states no year limit is open to everyone. The chosen year also shows as a
+removable chip under the search box.
+
+**Cross-listed courses** are stored once per department (HIST 123 and AMST 123 are the same class).
+Search shows one card per class, under the department being filtered or typed (`src/lib/crossListing.ts`),
+and adding it adds only that listing. Once one listing is on the schedule, the others leave the results
+and can't be added.
 
 **Prerequisites/corequisites** (`courses.prerequisites`, `courses.corequisites`) are the text from
 each course's public catalogue page, collected by the local data tools and shown for reading only:

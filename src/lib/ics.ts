@@ -1,5 +1,5 @@
-import type { Meeting, SectionWithCourse, Term } from './types'
-import { DAY_TO_JS, meetingsOf, parseDays, type DayLetter } from './time'
+import type { Meeting, SectionWithCourse, Term } from './types.ts'
+import { DAY_TO_JS, meetingsOf, parseDays, type DayLetter } from './time.ts'
 
 const TZID = 'America/New_York'
 const ICAL_DAY: Record<DayLetter, string> = { M: 'MO', T: 'TU', W: 'WE', R: 'TH', F: 'FR', S: 'SA', U: 'SU' }
@@ -85,17 +85,34 @@ function untilOf(endDate: string): string {
  * (a lecture and a lab become two events), running over the meeting's own dates
  * (or the term's), skipping the term's no-class dates. TBA and canceled sections are left out.
  */
-export function buildIcs(term: Term, sections: SectionWithCourse[], now: Date = new Date()): string {
-  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-  const lines = [
+export interface IcsOptions {
+  /** Calendar name shown in the calendar app; defaults to "<term> classes". */
+  name?: string
+  /** For a subscribed feed: ask calendar apps to check back hourly (Apple and Outlook honor it; Google sets its own pace). */
+  feed?: boolean
+}
+
+function header(name: string, feed: boolean | undefined): string[] {
+  return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//HamApps//Hamilton Scheduler//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${esc(`${term.name} classes`)}`,
+    `X-WR-CALNAME:${esc(name)}`,
+    ...(feed ? ['REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'] : []),
     ...VTIMEZONE,
   ]
+}
+
+/** A calendar with no classes: what a deleted plan's (or an unknown) link returns, so Google clears it. */
+export function emptyIcs(name = 'Hamilton Scheduler'): string {
+  return [...header(name, true), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n'
+}
+
+export function buildIcs(term: Term, sections: SectionWithCourse[], now: Date = new Date(), opts: IcsOptions = {}): string {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const lines = header(opts.name ?? `${term.name} classes`, opts.feed)
 
   for (const s of sections) {
     if (s.status === 'canceled') continue
@@ -116,6 +133,7 @@ export function buildIcs(term: Term, sections: SectionWithCourse[], now: Date = 
         s.course.title,
         m.type && m.type !== 'LEC' ? `Type: ${m.type}` : '',
         s.instructors.length ? `Instructor: ${s.instructors.join(', ')}` : '',
+        location ? `Location: ${location}` : '',
         s.course.catalog_url ?? '',
       ].filter(Boolean).join('\n')
       const suffix = m.type && m.type !== 'LEC' ? ` (${m.type})` : ''
@@ -143,16 +161,4 @@ export function buildIcs(term: Term, sections: SectionWithCourse[], now: Date = 
 
   lines.push('END:VCALENDAR')
   return lines.map(fold).join('\r\n') + '\r\n'
-}
-
-/** Trigger a download of the .ics file in the browser. */
-export function downloadIcs(filename: string, ics: string): void {
-  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }

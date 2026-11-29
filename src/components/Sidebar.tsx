@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { conflictsWithAny } from '../lib/time'
-import { TYPE_FILTERS, cycleFilter, matchesTypes, type TypeFilters } from '../lib/filters'
+import { activeCount, lastFirst, matchesCourse, matchesProfessor, matchesTypes, matchesWhen, NO_FILTERS, subjectOf, type SearchFilters } from '../lib/filters'
 import type { LabIndex } from '../lib/labs'
 import { track } from '../lib/analytics'
 import { darken } from '../lib/theme'
 import type { Course, Section, SectionWithCourse } from '../lib/types'
-import { BookIcon, ChevronsDownIcon, InfoIcon, MinusIcon, PlusIcon, ShareIcon } from './Icons'
-import Requisite from './Requisite'
+import { ChevronsDownIcon, MinusIcon, PlusIcon, ShareIcon } from './Icons'
+import { FilterSummary, FiltersButton, type BrowseOption } from './FiltersPanel'
+import { crossListings, oneListingEach } from '../lib/crossListing'
+import { ASK_THE_PROFESSOR, CLASS_YEARS, openToMe, type ClassYear } from '../lib/classYear'
 
 /** A course card: the class plus its lab (`courseIds` lists both), in one color. */
 export interface SavedCourse { course: Course; color: string; sections: SectionWithCourse[]; courseIds: number[] }
@@ -20,11 +22,15 @@ interface Props {
   scheduled: SectionWithCourse[]
   canEdit: boolean
   canExport: boolean
+  classYear: ClassYear | null
+  onClassYear: (y: ClassYear | null) => void
   onAdd: (course: Course) => void
   onRemove: (course: Course) => void
   onDetails: (sectionId: number) => void
   onPreview: (course: Course | null) => void
   onExport: () => void
+  /** This plan has been added to a calendar app: remind that changes take a while to show there. */
+  calendarNote: boolean
 }
 
 const MAX_RESULTS = 100
@@ -44,55 +50,86 @@ function LabNote({ labs }: { labs: Course[] }) {
   return <span className="card-lab">Includes lab: {labs.map((l) => l.code).join(', ')}</span>
 }
 
-function CourseLinks({ course, onDetails, onSearch }: { course: Course; onDetails: () => void; onSearch: (q: string) => void }) {
-  return (
-    <>
-      {(course.prerequisites || course.corequisites) && (
-        <div className="card-reqs">
-          {course.prerequisites && <p><strong>Prerequisites:</strong> <Requisite text={course.prerequisites} onSearch={onSearch} /></p>}
-          {course.corequisites && <p><strong>Corequisites:</strong> <Requisite text={course.corequisites} onSearch={onSearch} /></p>}
-        </div>
-      )}
-      <button className="card-link" onClick={onDetails}><span>Details</span><InfoIcon /></button>
-      {course.catalog_url ? (
-        <a className="card-link" href={course.catalog_url} target="_blank" rel="noreferrer">
-          <span>Hamilton Catalog</span><BookIcon />
-        </a>
-      ) : (
-        <span className="card-link disabled" title="This course isn't listed in the Hamilton course catalog"><span>Hamilton Catalog</span><BookIcon /></span>
-      )}
-    </>
-  )
-}
-
 export default function Sidebar(p: Props) {
   const { query, onQuery: setQuery } = p
-  const [noConflicts, setNoConflicts] = useState(false)
-  const [expanded, setExpanded] = useState<number | null>(null)
-  const [typeFilters, setTypeFilters] = useState<TypeFilters>(new Map())
+  const [chosen, setFilters] = useState<SearchFilters>(NO_FILTERS)
+  // While the mouse is over a filter option, results show what clicking it would do.
+  const [hovered, setHovered] = useState<SearchFilters | null>(null)
+  const filters = hovered ?? chosen
+  const anyFilter = activeCount(filters) > 0
 
   const savedIds = useMemo(() => new Set(p.saved.flatMap((s) => s.courseIds)), [p.saved])
   const labsOf = (c: Course) => p.labs.labsOf.get(c.id) ?? []
 
-  // With a type filter on, an empty search lists every matching course.
-  const showResults = query.trim() !== '' || typeFilters.size > 0
+  // A cross-listed course is stored once per department (HIST 123 and AMST 123, same class and
+  // time). The list shows it once, as the department being searched, and adds only that copy.
+  const otherListings = useMemo(() => crossListings(p.courses), [p.courses])
+  const listedAs = (c: Course) => [c.code, ...c.cross_listed.filter((x) => x !== c.code)]
 
-  const results = useMemo(() => {
+  // Browse lists: every subject (named after its department) and every professor this semester, with course counts.
+  const browse = useMemo(() => {
+    const subj = new Map<string, { names: Map<string, number>; courses: Set<number> }>()
+    const prof = new Map<string, Set<number>>()
+    const profDepts = new Map<string, Map<string, number>>()
+    for (const c of p.courses) {
+      if (p.labs.classesOf.has(c.id)) continue // labs are counted with their class
+      for (const code of [c.code, ...c.cross_listed]) {
+        const k = subjectOf(code)
+        const e = subj.get(k) ?? { names: new Map(), courses: new Set() }
+        e.courses.add(c.id)
+        if (code === c.code && c.department) e.names.set(c.department, (e.names.get(c.department) ?? 0) + 1)
+        subj.set(k, e)
+      }
+      for (const s of c.sections) for (const i of s.instructors) {
+        prof.set(i, (prof.get(i) ?? new Set()).add(c.id))
+        if (c.department) {
+          const d = profDepts.get(i) ?? new Map<string, number>()
+          d.set(c.department, (d.get(c.department) ?? 0) + 1)
+          profDepts.set(i, d)
+        }
+      }
+    }
+    const subjects: BrowseOption[] = [...subj].map(([id, e]) => ({
+      id, hint: id, count: e.courses.size,
+      label: [...e.names].sort((a, b) => b[1] - a[1])[0]?.[0] ?? id,
+    })).sort((a, b) => a.label.localeCompare(b.label))
+    // A professor's department: the one they teach the most sections in this semester.
+    const professors: BrowseOption[] = [...prof].map(([id, cs]) => ({
+      id, label: lastFirst(id), count: cs.size,
+      hint: [...(profDepts.get(id) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0],
+    }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+    return { subjects, professors }
+  }, [p.courses, p.labs])
+
+  // With a filter on, an empty search lists every matching course.
+  const showResults = query.trim() !== '' || anyFilter
+
+  // `hiddenByYear`: courses that match everything else but have no section open to the student's class year.
+  const { results, hiddenByYear } = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q && typeFilters.size === 0) return []
-    const fits = (s: Section) => !noConflicts || !conflictsWithAny(s, p.scheduled)
-    return p.courses.filter((c) => {
+    let hiddenByYear = 0
+    if (!q && !anyFilter) return { results: [], hiddenByYear }
+    // A section (or lab time) fits when it passes the day/time filters and, with "No Conflicts", clashes with nothing saved.
+    const fits = (s: Section) => matchesWhen(s, filters) && (!filters.noConflicts || !conflictsWithAny(s, p.scheduled))
+    const results = p.courses.filter((c) => {
       // Labs that belong to a class are shown inside that class's card, not on their own.
       if (savedIds.has(c.id) || p.labs.classesOf.has(c.id)) return false
+      // Already on the schedule under another department.
+      if ((otherListings.get(c.id) ?? []).some((o) => savedIds.has(o.id))) return false
       const labs = p.labs.labsOf.get(c.id) ?? []
       if (q && !matches(c, labs, q)) return false
-      let secs = available(c)
-      if (typeFilters.size) secs = secs.filter((s) => matchesTypes(s, typeFilters))
+      if (!matchesCourse(c, filters)) return false
+      const secs = available(c).filter((s) => matchesTypes(s, filters.types) && matchesProfessor(s, filters))
       if (!secs.some(fits)) return false
-      // "No Conflicts": a class with a lab also needs a lab time that fits.
-      return labs.every((l) => savedIds.has(l.id) || available(l).some(fits))
+      // A class with a lab also needs a lab time that fits.
+      if (!labs.every((l) => savedIds.has(l.id) || available(l).some(fits))) return false
+      if (!secs.some((s) => fits(s) && openToMe(s.comments, p.classYear))) { hiddenByYear++; return false }
+      return true
     })
-  }, [query, p.courses, p.scheduled, p.labs, savedIds, noConflicts, typeFilters])
+    return { results: oneListingEach(results, otherListings, q, filters.subjects), hiddenByYear }
+  }, [query, p.courses, p.scheduled, p.labs, p.classYear, savedIds, filters, anyFilter, otherListings])
+  const yearPlural = CLASS_YEARS.find((y) => y.id === p.classYear)?.plural
 
   const firstSectionId = (c: Course) => (available(c)[0] ?? c.sections[0])?.id
   // Record what students search for once they stop typing (searches with 0 results show what's missing).
@@ -104,37 +141,31 @@ export default function Sidebar(p: Props) {
     return () => window.clearTimeout(t)
   }, [searched]) // eslint-disable-line react-hooks/exhaustive-deps -- once per settled query
 
-  const search = (code: string) => { setQuery(code); setExpanded(null) }
+  // Every filter change goes through here (hover previews don't), so each one turned on or off is recorded.
+  const changeFilters = (next: SearchFilters) => {
+    for (const [id, state] of next.types) if (chosen.types.get(id) !== state) track('filter_toggled', { filter: id, state, on: true })
+    for (const id of chosen.types.keys()) if (!next.types.has(id)) track('filter_toggled', { filter: id, state: 'off', on: false })
+    for (const k of ['days', 'startAfter', 'endBy', 'levels', 'noConflicts', 'subjects', 'professors'] as const) {
+      if (next[k] === chosen[k]) continue
+      const v = next[k]
+      const on = v instanceof Set ? v.size > 0 : typeof v === 'boolean' ? v : v !== null
+      track('filter_toggled', { filter: k === 'noConflicts' ? 'no_conflicts' : k, on })
+    }
+    setFilters(next)
+  }
 
   return (
     <aside className="side" aria-label="Courses">
       <div className="seg">
-        <button className={!noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => setNoConflicts(false)}>Show All</button>
-        <button className={noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => { if (!noConflicts) track('filter_toggled', { filter: 'no_conflicts', state: 'include', on: true }); setNoConflicts(true) }}>No Conflicts</button>
+        <button className={!chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => changeFilters({ ...chosen, noConflicts: false })}>Show All</button>
+        <button className={chosen.noConflicts ? 'seg-btn active' : 'seg-btn'} onClick={() => changeFilters({ ...chosen, noConflicts: true })}>No Conflicts</button>
       </div>
 
       <div className="search-row">
         <input type="search" placeholder="Search..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search courses" />
+        <FiltersButton filters={chosen} onChange={changeFilters} onHover={setHovered} classYear={p.classYear} onClassYear={p.onClassYear} subjects={browse.subjects} professors={browse.professors} />
       </div>
-
-      <div className="chips" role="group" aria-label="Course type filters: click once to show only, twice to hide, three times to turn off">
-        {TYPE_FILTERS.map((f) => {
-          const state = typeFilters.get(f.id)
-          return (
-            <button key={f.id} className={`chip${state === 'include' ? ' active' : ''}${state === 'exclude' ? ' excluded' : ''}`}
-              aria-label={`${f.label}: ${state === 'include' ? 'showing only these' : state === 'exclude' ? 'hiding these' : 'off'}`}
-              title={state === 'include' ? 'Click again to hide these instead' : state === 'exclude' ? 'Click again to turn off' : 'Click to show only these; twice to hide them'}
-              onClick={() => {
-                const state = cycleFilter(typeFilters, f.id).get(f.id) ?? 'off'
-                track('filter_toggled', { filter: f.id, state, on: state !== 'off' })
-                setTypeFilters((prev) => cycleFilter(prev, f.id))
-              }}>
-              {state === 'exclude' && <span aria-hidden="true">✕ </span>}{f.label}
-            </button>
-          )
-        })}
-        {typeFilters.size > 0 && <button className="chip clear" onClick={() => setTypeFilters(new Map())}>Clear</button>}
-      </div>
+      <FilterSummary filters={chosen} onChange={changeFilters} subjects={browse.subjects} classYear={p.classYear} onClassYear={p.onClassYear} />
 
       <div className="side-head">
         <h3>0 Custom Events</h3>
@@ -143,19 +174,21 @@ export default function Sidebar(p: Props) {
 
       <div className="side-head">
         <h3>{p.saved.length} Saved Course{p.saved.length === 1 ? '' : 's'}</h3>
-        <button className="text-btn" onClick={p.onExport} disabled={!p.canExport} title="Export to Google Calendar (.ics)">
+        <button className="text-btn" onClick={p.onExport} disabled={!p.canExport} title="Add this plan to Google Calendar">
           <ShareIcon /> Export
         </button>
       </div>
+      {p.calendarNote && p.canExport && (
+        <p className="side-note">Changes to this plan can take a few hours to show up in Google Calendar.</p>
+      )}
 
       <ul className="cards">
         {p.saved.map(({ course, color, sections }) => {
-          const open = expanded === course.id
           return (
             <li key={course.id} className="card saved" style={{ background: color, borderLeftColor: darken(color) }}>
               <div className="card-main">
-                <button className="card-body" onClick={() => setExpanded(open ? null : course.id)} aria-expanded={open}>
-                  <span className="card-code">{[course.code, ...course.cross_listed].join(' / ')}</span>
+                <button className="card-body" onClick={() => p.onDetails(sections[0]?.id ?? firstSectionId(course)!)} aria-label={`${course.code} details`}>
+                  <span className="card-code">{course.code}</span>
                   <span className="card-title">{course.title}</span>
                   <LabNote labs={[...new Map(sections.filter((s) => s.course.id !== course.id).map((s) => [s.course.id, s.course])).values()]} />
                 </button>
@@ -163,7 +196,6 @@ export default function Sidebar(p: Props) {
                   <MinusIcon />
                 </button>
               </div>
-              {open && <CourseLinks course={course} onSearch={search} onDetails={() => p.onDetails(sections[0]?.id ?? firstSectionId(course)!)} />}
             </li>
           )
         })}
@@ -175,24 +207,28 @@ export default function Sidebar(p: Props) {
           <div className="side-head"><h3>{results.length} Search Result{results.length === 1 ? '' : 's'}</h3></div>
           <ul className="cards results">
             {results.slice(0, MAX_RESULTS).map((course) => {
-              const open = expanded === course.id
               return (
                 <li key={course.id} className="card result"
                   onMouseEnter={() => p.onPreview(course)} onMouseLeave={() => p.onPreview(null)}>
                   <div className="card-main">
-                    <button className="card-body" onClick={() => setExpanded(open ? null : course.id)} aria-expanded={open}>
-                      <span className="card-code">{[course.code, ...course.cross_listed].join(' / ')}</span>
+                    <button className="card-body" onClick={() => { p.onPreview(null); p.onDetails(firstSectionId(course)!) }} aria-label={`${course.code} details`}>
+                      <span className="card-code">{course.code}</span>
                       <span className="card-title">{course.title}</span>
+                      {listedAs(course).length > 1 && <span className="card-lab">Also listed as {listedAs(course).slice(1).join(', ')}</span>}
                       <LabNote labs={labsOf(course)} />
                     </button>
                     <button className="card-act" onClick={() => { p.onPreview(null); p.onAdd(course) }} disabled={!p.canEdit} aria-label={`Add ${course.code}`}>
                       <PlusIcon />
                     </button>
                   </div>
-                  {open && <CourseLinks course={course} onSearch={search} onDetails={() => p.onDetails(firstSectionId(course)!)} />}
                 </li>
               )
             })}
+            {hiddenByYear > 0 && (
+              <li className="year-note pad">
+                {hiddenByYear} course{hiddenByYear === 1 ? '' : 's'} not open to {yearPlural} {hiddenByYear === 1 ? 'is' : 'are'} hidden. {ASK_THE_PROFESSOR}
+              </li>
+            )}
             {results.length > MAX_RESULTS && <li className="muted small pad">Showing the first {MAX_RESULTS}. {query.trim() ? 'Keep typing' : 'Search or add a filter'} to narrow.</li>}
           </ul>
         </>

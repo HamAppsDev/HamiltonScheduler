@@ -67,6 +67,8 @@ export interface Schedule {
   term_id: string
   name: string
   created_at: string
+  /** Private code for this plan's calendar feed ("Add to Google Calendar"); null until first used. */
+  calendar_token?: string | null
 }
 
 export const MAX_SCHEDULES_PER_TERM = 3
