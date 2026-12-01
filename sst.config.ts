@@ -66,6 +66,16 @@ export default $config({
         VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey,
       },
       router: { instance: router },
+      // Later entries win. Only Vite's hashed files in assets/ are safe to cache forever; files from
+      // public/ (favicon, app icons, manifest) keep their names, so a year-long "immutable" cache
+      // left phones showing the old logo after it changed.
+      assets: {
+        fileOptions: [
+          { files: '**', cacheControl: 'public,max-age=3600,must-revalidate' },
+          { files: 'assets/**', cacheControl: 'max-age=31536000,public,immutable' },
+          { files: '**/*.html', cacheControl: 'max-age=0,no-cache,no-store,must-revalidate' },
+        ],
+      },
     })
 
     // Sign-in server (same method as HamEats): Google redirects back to SITE_URL/api/auth/callback/google.

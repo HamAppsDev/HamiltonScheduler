@@ -42,6 +42,6 @@ export const BookIcon = () => (
 export const InfoIcon = () => <Icon><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></Icon>
 export const ListIcon = () => <Icon><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></Icon>
 export const LogoMark = () => (
-  <img src="/favicon.svg" width="38" height="38" alt="" aria-hidden="true" className="logo-mark" />
+  <img src="/favicon.svg?v=2" width="38" height="38" alt="" aria-hidden="true" className="logo-mark" />
 )
 export const FilterIcon = () => <Icon><path d="M4 6h16M7 12h10M10 18h4" /></Icon>

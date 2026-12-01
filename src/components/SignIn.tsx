@@ -48,7 +48,7 @@ export default function SignIn({ error }: { error: string | null }) {
   return (
     <div className="si-page">
       <header className="si-top">
-        <img src="/favicon.svg" alt="" />
+        <img src="/favicon.svg?v=2" alt="" />
         Hamilton Scheduler
       </header>
 
